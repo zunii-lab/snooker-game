@@ -19,6 +19,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Install Android Build Template
+        run: |
+          godot --headless --install-android-build-template --path game
+
       - name: Import Godot project
         run: |
           godot --headless --editor --path game --quit

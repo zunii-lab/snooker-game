@@ -69,10 +69,11 @@ func _build_world():
     # Camera
     var camera = Camera3D.new()
     camera.position = Vector3(0, 3.5, 4.3)
-    camera.look_at(Vector3(0, 0.05, 0), Vector3.UP)
     camera.current = true
     camera.fov = 48
     add_child(camera)
+    # FIX: Camera ko tree mein add karne ke baad look_at call karein
+    camera.look_at(Vector3(0, 0.05, 0), Vector3.UP)
 
     # Lighting
     var light = DirectionalLight3D.new()

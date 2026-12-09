@@ -72,7 +72,6 @@ func _build_world():
     camera.current = true
     camera.fov = 48
     add_child(camera)
-    # FIX: Camera ko tree mein add karne ke baad look_at call karein
     camera.look_at(Vector3(0, 0.05, 0), Vector3.UP)
 
     # Lighting

@@ -31,6 +31,11 @@ jobs:
           godot --headless --editor --path game --quit
 
       - name: Export Android APK
+        env:
+          # Keystore ko environment variables ke zariye set karein
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ github.workspace }}/keystore/debug.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
         run: |
           mkdir -p artifacts
           godot --headless --verbose --path game \

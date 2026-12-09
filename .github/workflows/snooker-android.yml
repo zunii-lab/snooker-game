@@ -1,0 +1,39 @@
+name: ZUBII SNOOKER Android Build
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Build Android APK
+    runs-on: ubuntu-22.04
+
+    container:
+      image: barichello/godot-ci:4.3
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Import Godot project
+        run: |
+          godot --headless --editor --path game --quit
+
+      - name: Export Android APK
+        run: |
+          mkdir -p artifacts
+          godot --headless --verbose --path game \
+            --export-debug "Android" \
+            artifacts/ZUBII-SNOOKER.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZUBII-SNOOKER-APK
+          path: artifacts/ZUBII-SNOOKER.apk
+          if-no-files-found: error
+          retention-days: 14

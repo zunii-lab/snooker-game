@@ -8,10 +8,12 @@ config/features=PackedStringArray("4.3", "GL Compatibility")
 [display]
 window/size/viewport_width=1280
 window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep_height"
 window/handheld/orientation=0
 
 [rendering]
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
-environment/defaults/default_clear_color=Color(0.05, 0.05, 0.08, 1)
+environment/defaults/default_clear_color=Color(0.1, 0.15, 0.1, 1)
 textures/vram_compression/import_etc2_astc=true

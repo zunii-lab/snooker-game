@@ -1,316 +1,284 @@
-extends Node3D
+extends Node2D
 
-const BALL_R := 0.045
-const TABLE_X := 2.60
-const TABLE_Z := 1.40
-const SURFACE_Y := 0.08
+# Table Settings
+const TABLE_WIDTH := 1100.0
+const TABLE_HEIGHT := 600.0
+const BALL_RADIUS := 14.0
 
-var cue_ball: RigidBody3D
-var ball_root: Node3D
-var balls: Array = []
+# Physics
+var friction := 0.98
+var is_moving := false
+var is_user_turn := true
+var player_ball_type := "" # "red" or "yellow"
+var bot_ball_type := ""
 
-var red_remaining := 8
-var yellow_remaining := 8
-var black_remaining := 1
-var game_over := false
+# UI & Cue
+var power_bar: ProgressBar
+var turn_label: Label
+var cue_line: Line2D
+var is_dragging := false
+var drag_start := Vector2.ZERO
+var drag_end := Vector2.ZERO
+var max_power := 1500.0
 
-var status_label: Label
-var count_label: Label
-
-var dragging := false
-var drag_start := Vector3.ZERO
-var drag_end := Vector3.ZERO
+# Game Objects
+var white_ball: RigidBody2D
+var balls: Array[RigidBody2D] = []
+var pockets: Array[Area2D] = []
 
 func _ready():
-    _build_world()
-    _build_ui()
-    _reset_game()
+    _setup_table()
+    _setup_ui()
+    _spawn_balls()
+    _update_turn_ui()
 
-func _build_world():
-    ball_root = Node3D.new()
-    ball_root.name = "Balls"
-    add_child(ball_root)
-
-    var felt = _material(Color(0.02, 0.35, 0.15))
-    var wood = _material(Color(0.25, 0.10, 0.04))
-    var black = _material(Color(0.01, 0.01, 0.01))
-
-    # Main table
-    _static_box(Vector3(0, 0.04, 0), Vector3(TABLE_X, 0.08, TABLE_Z), felt)
-
-    # Rails (Wooden borders)
-    for z in [-0.67, 0.67]:
-        for x in [-0.65, 0.65]:
-            _static_box(Vector3(x, 0.12, z), Vector3(1.0, 0.16, 0.12), wood)
-    for x in [-1.27, 1.27]:
-        for z in [-0.31, 0.31]:
-            _static_box(Vector3(x, 0.12, z), Vector3(0.12, 0.16, 0.48), wood)
-
-    # Invisible Walls (Taake ball table se bahar na jaye)
-    _static_box(Vector3(0, 0.15, -0.72), Vector3(TABLE_X + 0.2, 0.3, 0.05), null)
-    _static_box(Vector3(0, 0.15, 0.72), Vector3(TABLE_X + 0.2, 0.3, 0.05), null)
-    _static_box(Vector3(-1.32, 0.15, 0), Vector3(0.05, 0.3, TABLE_Z + 0.2), null)
-    _static_box(Vector3(1.32, 0.15, 0), Vector3(0.05, 0.3, TABLE_Z + 0.2), null)
-
+func _setup_table():
+    # Background (Wall)
+    var bg = ColorRect.new()
+    bg.color = Color(0.1, 0.1, 0.1)
+    bg.size = Vector2(1280, 720)
+    add_child(bg)
+    
+    # Wooden Border
+    var border = ColorRect.new()
+    border.color = Color(0.4, 0.2, 0.1)
+    border.size = Vector2(TABLE_WIDTH + 60, TABLE_HEIGHT + 60)
+    border.position = Vector2((1280 - border.size.x)/2, (720 - border.size.y)/2)
+    add_child(border)
+    
+    # Green Felt
+    var table = ColorRect.new()
+    table.color = Color(0.0, 0.4, 0.1)
+    table.size = Vector2(TABLE_WIDTH, TABLE_HEIGHT)
+    table.position = Vector2(1280/2 - TABLE_WIDTH/2, 720/2 - TABLE_HEIGHT/2)
+    add_child(table)
+    
+    # Table Boundaries (Invisible Walls)
+    _create_wall(Vector2(1280/2, 720/2 - TABLE_HEIGHT/2), Vector2(TABLE_WIDTH, 20))
+    _create_wall(Vector2(1280/2, 720/2 + TABLE_HEIGHT/2), Vector2(TABLE_WIDTH, 20))
+    _create_wall(Vector2(1280/2 - TABLE_WIDTH/2, 720/2), Vector2(20, TABLE_HEIGHT))
+    _create_wall(Vector2(1280/2 + TABLE_WIDTH/2, 720/2), Vector2(20, TABLE_HEIGHT))
+    
     # Pockets
-    for x in [-1.18, 0.0, 1.18]:
-        for z in [-0.58, 0.58]:
-            _create_pocket(Vector3(x, 0.14, z), black)
+    var p_positions = [
+        Vector2(1280/2 - TABLE_WIDTH/2, 720/2 - TABLE_HEIGHT/2),
+        Vector2(1280/2, 720/2 - TABLE_HEIGHT/2),
+        Vector2(1280/2 + TABLE_WIDTH/2, 720/2 - TABLE_HEIGHT/2),
+        Vector2(1280/2 - TABLE_WIDTH/2, 720/2 + TABLE_HEIGHT/2),
+        Vector2(1280/2, 720/2 + TABLE_HEIGHT/2),
+        Vector2(1280/2 + TABLE_WIDTH/2, 720/2 + TABLE_HEIGHT/2)
+    ]
+    for pos in p_positions:
+        _create_pocket(pos)
 
-    # Camera (Better Angle for Mobile)
-    var camera = Camera3D.new()
-    camera.position = Vector3(0, 2.8, 2.8)
-    camera.current = true
-    camera.fov = 50
-    add_child(camera)
-    camera.look_at(Vector3(0, 0, 0), Vector3.UP)
+    # Cue Line (Visual)
+    cue_line = Line2D.new()
+    cue_line.width = 6
+    cue_line.default_color = Color(0.8, 0.6, 0.3)
+    cue_line.visible = false
+    add_child(cue_line)
 
-    # Lighting & Shadows
-    var light = DirectionalLight3D.new()
-    light.rotation_degrees = Vector3(-65, 30, 0)
-    light.light_energy = 1.2
-    light.shadow_enabled = true
-    add_child(light)
+func _create_wall(pos: Vector2, size: Vector2):
+    var wall = StaticBody2D.new()
+    wall.position = pos
+    var shape = CollisionShape2D.new()
+    var rect = RectangleShape2D.new()
+    rect.size = size
+    shape.shape = rect
+    wall.add_child(shape)
+    add_child(wall)
 
-    var environment = WorldEnvironment.new()
-    var env = Environment.new()
-    env.background_mode = Environment.BG_COLOR
-    env.background_color = Color(0.05, 0.05, 0.08)
-    env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-    env.ambient_light_color = Color(0.6, 0.6, 0.6)
-    env.ambient_light_energy = 0.8
-    environment.environment = env
-    add_child(environment)
-
-func _material(color: Color) -> StandardMaterial3D:
-    var mat = StandardMaterial3D.new()
-    mat.albedo_color = color
-    mat.roughness = 0.4
-    return mat
-
-func _static_box(pos: Vector3, size: Vector3, mat):
-    var body = StaticBody3D.new()
-    body.position = pos
-
-    var shape = CollisionShape3D.new()
-    var box = BoxShape3D.new()
-    box.size = size
-    shape.shape = box
-    body.add_child(shape)
-
-    if mat != null:
-        var visual = MeshInstance3D.new()
-        var mesh = BoxMesh.new()
-        mesh.size = size
-        visual.mesh = mesh
-        visual.material_override = mat
-        body.add_child(visual)
-
-    add_child(body)
-
-func _create_pocket(pos: Vector3, mat):
-    var area = Area3D.new()
+func _create_pocket(pos: Vector2):
+    var area = Area2D.new()
     area.position = pos
-
-    var collision = CollisionShape3D.new()
-    var sphere = SphereShape3D.new()
-    sphere.radius = 0.12
-    collision.shape = sphere
-    area.add_child(collision)
-
-    area.body_entered.connect(_on_pocket)
+    var shape = CollisionShape2D.new()
+    var circle = CircleShape2D.new()
+    circle.radius = 30.0
+    shape.shape = circle
+    area.add_child(shape)
+    
+    var visual = Polygon2D.new()
+    var points = PackedVector2Array()
+    for i in range(20):
+        var angle = i * (TAU / 20)
+        points.append(Vector2(cos(angle), sin(angle)) * 30.0)
+    visual.polygon = points
+    visual.color = Color(0, 0, 0)
+    area.add_child(visual)
+    
+    area.body_entered.connect(_on_pocket_entered)
     add_child(area)
+    pockets.append(area)
 
-    var visual = MeshInstance3D.new()
-    var cylinder = CylinderMesh.new()
-    cylinder.top_radius = 0.105
-    cylinder.bottom_radius = 0.105
-    cylinder.height = 0.008
-    visual.mesh = cylinder
-    visual.material_override = mat
-    visual.position = pos
-    add_child(visual)
+func _setup_ui():
+    # Power Bar (Left Side)
+    power_bar = ProgressBar.new()
+    power_bar.max_value = 100
+    power_bar.value = 0
+    power_bar.position = Vector2(50, 200)
+    power_bar.size = Vector2(30, 300)
+    power_bar.fill_mode = ProgressBar.FILL_BOTTOM_TO_TOP
+    power_bar.show_percentage = false
+    add_child(power_bar)
+    
+    # Turn Label
+    turn_label = Label.new()
+    turn_label.position = Vector2(50, 50)
+    turn_label.add_theme_font_size_override("font_size", 32)
+    add_child(turn_label)
 
-func _create_ball(pos: Vector3, color: Color, kind: String):
-    var body = RigidBody3D.new()
+func _spawn_balls():
+    white_ball = _create_ball(Vector2(1280/2 - 300, 720/2), Color(1, 1, 1), "white")
+    
+    # Triangle formation for 15 balls (Mix of Red and Yellow)
+    var start_pos = Vector2(1280/2 + 200, 720/2)
+    var colors = [
+        "red", "yellow", "red", "yellow", "red", 
+        "yellow", "black", "yellow", "red", "yellow", 
+        "red", "yellow", "red", "yellow", "red"
+    ]
+    
+    var index = 0
+    for row in range(5):
+        for col in range(row + 1):
+            var pos = start_pos + Vector2(row * 25, (col - row/2.0) * 25)
+            var c_str = colors[index]
+            var c = Color(1, 1, 1)
+            if c_str == "red": c = Color(0.8, 0.1, 0.1)
+            elif c_str == "yellow": c = Color(0.9, 0.8, 0.1)
+            elif c_str == "black": c = Color(0.1, 0.1, 0.1)
+            
+            _create_ball(pos, c, c_str)
+            index += 1
+
+func _create_ball(pos: Vector2, color: Color, type: String):
+    var body = RigidBody2D.new()
     body.position = pos
-    body.mass = 1.0 # Mass barha diya taake shot par control ho
+    body.mass = 1.0
     body.gravity_scale = 0.0
-    body.linear_damp = 0.8 # Friction barha diya
-    body.angular_damp = 0.8
-    body.can_sleep = false
-    body.continuous_cd = true
-
+    body.linear_damp = 2.0
+    body.angular_damp = 2.0
+    
     var physics = PhysicsMaterial.new()
-    physics.friction = 0.2
-    physics.bounce = 0.85
+    physics.friction = 0.1
+    physics.bounce = 0.95
     body.physics_material_override = physics
-
-    body.set_meta("ball_type", kind)
-
-    var shape = CollisionShape3D.new()
-    var sphere = SphereShape3D.new()
-    sphere.radius = BALL_R
-    shape.shape = sphere
+    
+    var shape = CollisionShape2D.new()
+    var circle = CircleShape2D.new()
+    circle.radius = BALL_RADIUS
+    shape.shape = circle
     body.add_child(shape)
-
-    var visual = MeshInstance3D.new()
-    var mesh = SphereMesh.new()
-    mesh.radius = BALL_R
-    mesh.height = BALL_R * 2.0
-    mesh.radial_segments = 32
-    mesh.rings = 16
-
-    visual.mesh = mesh
-    visual.material_override = _material(color)
+    
+    # Visuals (Drawing a circle)
+    var visual = Polygon2D.new()
+    var points = PackedVector2Array()
+    for i in range(16):
+        var angle = i * (TAU / 16)
+        points.append(Vector2(cos(angle), sin(angle)) * BALL_RADIUS)
+    visual.polygon = points
+    visual.color = color
     body.add_child(visual)
-
-    ball_root.add_child(body)
+    
+    body.set_meta("type", type)
+    add_child(body)
     balls.append(body)
-
     return body
 
-func _reset_game():
-    for child in ball_root.get_children():
-        child.free()
-    balls.clear()
+func _process(delta):
+    _check_movement()
+    if is_user_turn and not is_moving and not is_dragging:
+        cue_line.visible = false
 
-    red_remaining = 8
-    yellow_remaining = 8
-    black_remaining = 1
-    game_over = false
+func _check_movement():
+    is_moving = false
+    for ball in balls:
+        if ball.linear_velocity.length() > 5.0:
+            is_moving = true
+            break
+            
+    # Agar sab ruk gayi hain aur pehle chal rahi thin
+    if not is_moving and not is_user_turn:
+        _bot_turn()
 
-    cue_ball = _create_ball(Vector3(-0.82, 0.125, 0), Color.WHITE, "white")
+func _input(event):
+    if not is_user_turn or is_moving: return
 
-    for row in range(4):
-        for col in range(4):
-            var x = 0.28 + col * 0.12
-            var z = -0.22 + row * 0.145
-            if (row + col) % 2 == 0:
-                _create_ball(Vector3(x, 0.125, z), Color(0.85, 0.025, 0.025), "red")
-            else:
-                _create_ball(Vector3(x, 0.125, z), Color(0.95, 0.77, 0.035), "yellow")
-
-    _create_ball(Vector3(0.98, 0.125, 0), Color(0.008, 0.008, 0.012), "black")
-
-    _set_status("READY TO PLAY")
-    _update_counts()
-
-func _on_pocket(body: Node3D):
-    if not body is RigidBody3D or body.is_queued_for_deletion():
-        return
-
-    var kind = str(body.get_meta("ball_type", ""))
-
-    if kind == "white":
-        body.linear_velocity = Vector3.ZERO
-        body.angular_velocity = Vector3.ZERO
-        body.call_deferred("set_global_position", Vector3(-0.82, 0.125, 0))
-        _set_status("CUE BALL RETURNED")
-        return
-
-    if kind == "red": red_remaining -= 1
-    elif kind == "yellow": yellow_remaining -= 1
-    elif kind == "black":
-        black_remaining = 0
-        game_over = true
-        if red_remaining == 0 and yellow_remaining == 0:
-            _set_status("YOU WIN! BLACK BALL POCKETED")
+    if event is InputEventScreenTouch or event is InputEventMouseButton:
+        if event.pressed:
+            is_dragging = true
+            drag_start = get_global_mouse_position()
         else:
-            _set_status("FOUL! BLACK POCKETED TOO EARLY")
+            if is_dragging:
+                is_dragging = false
+                _shoot_ball(drag_start, get_global_mouse_position())
+                
+    elif event is InputEventScreenDrag or event is InputEventMouseMotion:
+        if is_dragging:
+            var current_mouse = get_global_mouse_position()
+            var pull_vector = drag_start - current_mouse
+            var power = min(pull_vector.length(), 300.0)
+            
+            # Update Power Bar
+            power_bar.value = (power / 300.0) * 100
+            
+            # Update Cue Line
+            cue_line.visible = true
+            cue_line.points = PackedVector2Array([white_ball.position, white_ball.position + (pull_vector.normalized() * -100)])
 
+func _shoot_ball(start: Vector2, end_pos: Vector2):
+    var pull_vector = start - end_pos
+    if pull_vector.length() < 10: 
+        power_bar.value = 0
+        return
+        
+    var power = min(pull_vector.length(), 300.0)
+    var force = pull_vector.normalized() * (power * 5.0) # Adjust multiplier for speed
+    
+    white_ball.apply_central_impulse(force)
+    power_bar.value = 0
+    turn_label.text = "SHOT PLAYING..."
+    is_user_turn = false
+
+func _bot_turn():
+    turn_label.text = "BOT IS THINKING..."
+    await get_tree().create_timer(1.0).timeout
+    
+    var target_ball = null
+    var min_dist = 9999.0
+    
+    for ball in balls:
+        if ball == white_ball: continue
+        var b_type = ball.get_meta("type", "")
+        if b_type == "red" or b_type == "yellow": # Basic logic: aim at any colored ball
+            var dist = white_ball.position.distance_to(ball.position)
+            if dist < min_dist:
+                min_dist = dist
+                target_ball = ball
+                
+    if target_ball:
+        var dir = (target_ball.position - white_ball.position).normalized()
+        white_ball.apply_central_impulse(dir * (randf_range(400, 800))) # Random power
+        turn_label.text = "BOT SHOT PLAYING..."
+    
+    await get_tree().create_timer(2.0).timeout
+    is_user_turn = true
+    _update_turn_ui()
+
+func _on_pocket_entered(body: RigidBody2D):
+    if body == white_ball:
+        # Reset white ball
+        white_ball.position = Vector2(1280/2 - 300, 720/2)
+        white_ball.linear_velocity = Vector2.ZERO
+        return
+        
+    var b_type = body.get_meta("type", "")
+    print("Potted: ", b_type)
     body.queue_free()
     balls.erase(body)
 
-    if red_remaining == 0 and yellow_remaining == 0:
-        if black_remaining == 1 and not game_over:
-            _set_status("ALL COLORS CLEARED! POT BLACK")
-    _update_counts()
-
-func _update_counts():
-    if count_label:
-        count_label.text = "RED: %02d   YELLOW: %02d   BLACK: %02d" % [red_remaining, yellow_remaining, black_remaining]
-
-func _set_status(value: String):
-    if status_label:
-        status_label.text = value
-
-func _build_ui():
-    var layer = CanvasLayer.new()
-    add_child(layer)
-
-    var root = Control.new()
-    root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-    layer.add_child(root)
-
-    count_label = Label.new()
-    # Safe Area: Y axis barha diya taake clock ke neeche aaye
-    count_label.position = Vector2(24, 60) 
-    count_label.add_theme_font_size_override("font_size", 28)
-    count_label.add_theme_color_override("font_color", Color(1, 1, 1))
-    root.add_child(count_label)
-
-    status_label = Label.new()
-    status_label.position = Vector2(24, 110)
-    status_label.add_theme_font_size_override("font_size", 20)
-    status_label.add_theme_color_override("font_color", Color(0.85, 0.95, 0.83))
-    root.add_child(status_label)
-
-    var reset = Button.new()
-    reset.text = "NEW GAME"
-    reset.position = Vector2(1050, 60)
-    reset.size = Vector2(180, 60)
-    reset.add_theme_font_size_override("font_size", 22)
-    reset.pressed.connect(_reset_game)
-    root.add_child(reset)
-
-    var hint = Label.new()
-    hint.text = "TOUCH + DRAG TO AIM  |  RELEASE TO SHOOT"
-    hint.position = Vector2(24, 650)
-    hint.add_theme_font_size_override("font_size", 20)
-    hint.add_theme_color_override("font_color", Color(1, 1, 1))
-    root.add_child(hint)
-
-func _screen_to_table(screen_pos: Vector2) -> Vector3:
-    var camera = get_viewport().get_camera_3d()
-    var origin = camera.project_ray_origin(screen_pos)
-    var direction = camera.project_ray_normal(screen_pos)
-    var plane = Plane(Vector3.UP, SURFACE_Y)
-    var hit = plane.intersects_ray(origin, direction)
-    return Vector3.ZERO if hit == null else hit
-
-func _start_drag(screen_pos: Vector2):
-    if game_over or cue_ball == null: return
-    drag_start = _screen_to_table(screen_pos)
-    drag_end = drag_start
-    dragging = true
-
-func _finish_drag(screen_pos: Vector2):
-    if not dragging: return
-    dragging = false
-    drag_end = _screen_to_table(screen_pos)
-    if game_over or cue_ball == null: return
-
-    var pull = drag_start - drag_end
-    pull.y = 0
-
-    if pull.length() < 0.025: return
-
-    var shot = Vector3(pull.x, 0, pull.z)
-    # Shot power limit ki hai taake ball ud kar bahar na jaye
-    shot = shot.normalized() * min(pull.length() * 1.5, 1.5) 
-
-    cue_ball.apply_central_impulse(shot)
-    _set_status("SHOT PLAYING")
-
-func _input(event):
-    if event is InputEventScreenTouch:
-        if event.pressed: _start_drag(event.position)
-        else: _finish_drag(event.position)
-    elif event is InputEventScreenDrag and dragging:
-        drag_end = _screen_to_table(event.position)
-    elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-        if event.pressed: _start_drag(event.position)
-        else: _finish_drag(event.position)
-    elif event is InputEventMouseMotion and dragging:
-        drag_end = _screen_to_table(event.position)
+func _update_turn_ui():
+    if is_user_turn:
+        turn_label.text = "YOUR TURN"
+    else:
+        turn_label.text = "BOT TURN"

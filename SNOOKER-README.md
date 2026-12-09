@@ -1,16 +1,8 @@
 # ZUBII SNOOKER
 
-Godot 4.3 Android 3D snooker prototype.
+Godot 4.3 Android 2D Top-Down Snooker.
 
-## Ball setup
-- 8 Red
-- 8 Yellow
-- 1 White cue ball
-- 1 Black final ball
-
-## Build
-GitHub Actions automatically exports an Android APK.
-See Actions > ZUBII SNOOKER Android Build.
-
-Engine: Godot 4.3
-Language: GDScript
+## Features
+- Realistic 2D Physics
+- Cue Stick & Power Bar
+- Turn-based system (User vs Bot)
